@@ -78,7 +78,7 @@ footer{text-align:center;color:var(--mu);font-size:12px;margin-top:40px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-const CAT=["50ML PREMIUM","50ML STANDARD","100ML STANDARD","100ML SQUARE BOTTLE","OILS / ATTARS","TESTERS / ACCESSORIES"],UNM="UNMAPPED - CONFIRM CATEGORY";
+const CAT=["50ML PREMIUM","50ML STANDARD","100ML STANDARD","100ML SQUARE BOTTLE","OILS / ATTARS","TESTERS / ACCESSORIES","BUNDLES"],UNM="UNMAPPED - CONFIRM CATEGORY";
 const OID="#\\d+(?:\\s*\\([a-zA-Z]\\))?",COLS=new Set("black blue pink red white silver gold green purple orange yellow grey gray brown rose".split(" "));
 const cat=n=>{n=n.toLowerCase();return/premium bottle/.test(n)?CAT[0]:/square bottle/.test(n)?CAT[3]:/white musk/.test(n)?CAT[4]:/atomizer/.test(n)?CAT[5]:/default title/.test(n)?UNM:/\b50ml\b/.test(n)?CAT[1]:/\b100ml\b/.test(n)?CAT[2]:UNM};
 const canon=n=>n.toLowerCase().replace(/[^a-z0-9]+/g," ").trim().split(" ").sort().join(" ");
