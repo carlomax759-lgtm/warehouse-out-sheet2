@@ -100,6 +100,7 @@ details.card .body{margin-top:14px;padding-top:12px;border-top:1px solid var(--l
 .cat:first-child{margin-top:0}
 .cc{display:flex;gap:10px;flex-wrap:wrap}
 .cc span{padding:8px 16px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
+.fl{display:flex;gap:8px;padding:5px 0;font-size:13px;color:var(--warn)}.fl.bad{color:var(--bad);font-weight:700}.fl.info{color:var(--mu)}.fl b{width:16px}
 .warn{color:var(--warn);font-size:13px;padding:5px 0}
 .banner{display:flex;gap:14px;align-items:center;padding:16px 20px;border-radius:16px;font-weight:700;font-size:16px;margin-bottom:16px;border:2px solid;animation:rise .5s both}
 .banner small{display:block;font-weight:500;font-size:13px;color:var(--tx);margin-top:2px}
@@ -202,6 +203,8 @@ const COLS=new Set("black blue pink red white silver gold green purple orange ye
 const isLoadsheet=t=>/\bLoad\s?sheet\b/i.test(t);
 const KNOWN_COURIER=/\b(TCS|Leopards|M&P|MNP|Trax|Blue-?Ex|Call ?Courier|Swyft|Stallion|Daewoo|Rider|DHL|FedEx)\b/i;
 const e=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const sev=n=>/skipped|could not be read|no text found|no matching label/i.test(n)?"bad":/mismatch|Duplicate|duplicate|Merged|same label|OCR|verify|not on the|Unmapped|already seen|lone/i.test(n)?"warn":"info";
+const flH=a=>[...a].sort((x,y)=>["bad","warn","info"].indexOf(sev(x))-["bad","warn","info"].indexOf(sev(y))).map(n=>`<div class="fl ${sev(n)}"><b>${sev(n)==="bad"?"✖":sev(n)==="warn"?"⚠":"ℹ"}</b><span>${e(n)}</span></div>`).join("");
 const showToast=msg=>{const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(showToast._t);showToast._t=setTimeout(()=>t.classList.remove("show"),1800)};
 
 function norm(raw){
@@ -371,7 +374,7 @@ function compute(){
    const lab=found.filter(o=>o.courier===c),have=new Set(lab.map(o=>o.order)),miss=[...set].filter(i=>!have.has(i));
    lab.forEach(o=>{
     if(!set.has(o.order)&&!strays.some(x=>x.order===o.order)){
-     const reason=o.note==="entered manually"?"Added manually (not on manifest)":`Not listed on ${c} loadsheet`;
+     const reason=o.note==="entered manually"?"Added manually (not on manifest)":`Not on load sheet (possible self delivery or separate batch)`;
      strays.push({...o,reason});
      notes.push(`${o.order}: not on the ${c} loadsheet (kept on picking list — download supplemental loadsheet PDF)`);
     }
@@ -390,7 +393,7 @@ function compute(){
   if(en.length===1){orders.push(en[0]);continue}
   let ch=choices[oid];if(typeof ch==="number"&&!en[ch])ch=choices[oid]=undefined;
   dups.push({oid,en,ch,conflict:new Set(en.map(body)).size>1});
-  const pick=ch===undefined||ch==="B"?en:[en[ch]];orders.push(...pick);
+  const pick=ch==="B"?en:[en[ch??0]];orders.push(...pick);
   en.filter(x=>!pick.includes(x)).forEach(x=>notes.push(`Duplicate ${oid}: kept ${pick[0].courier} (${pick[0].source}), dropped ${x.courier} (${x.source})`));
  }
  if(!orders.length&&!extras.length)return{empty:true,notes,dups,hasLoadsheet,strays};
@@ -440,6 +443,7 @@ function pic(d,t,x,y,f,w){
  const mw=c.width/4,mh=c.height/4,s=mw>w?w/mw:1;
  d.addImage(c.toDataURL("image/png"),"PNG",x,y-mh*s*0.7,mw*s,mh*s);
 }
+function checkOnePageOverflow(D){try{const d=new jspdf.jsPDF({unit:"pt",format:"a4"});return build(d,.5,7.5,D)>841.89-34}catch{return false}}
 function colSplit(c){
  const H=1.8,w=c.map(x=>H+x[1].length),T=w.reduce((a,b)=>a+b,0);let bi=0,bd=null,rw=0;
  for(let i=0;i<=c.length;i++){const d=Math.abs(rw-(T-rw));if(bd===null||d<bd){bi=i;bd=d}if(i<c.length)rw+=w[i]}
@@ -448,43 +452,63 @@ function colSplit(c){
  for(const[k,v]of c){const ww=H+v.length;if(acc+ww<=half)L.push([k,v]);else if(acc>=half)R.push([k,v]);else{let r=Math.floor(half-acc-H+.5);r=v.length>1?Math.max(1,Math.min(v.length-1,r)):v.length;L.push([k,v.slice(0,r)]);if(v.length>r)R.push([k+" (cont.)",v.slice(r)])}acc+=ww}
  return[L,R];
 }
+const pad2=x=>String(x).padStart(2,"0");
+const stamp=()=>{const n=new Date();return`${n.getFullYear()}${pad2(n.getMonth()+1)}${pad2(n.getDate())}-${pad2(n.getHours())}${pad2(n.getMinutes())}`};
 function col(d,cats,x,y,pad,f,draw){
  for(const[k,items]of cats){
-  y+=6+pad*.8;if(draw){d.setFont("helvetica","bold");d.setFontSize(f+1);d.setTextColor(26);d.text(k,x,y+f)}y+=f+7+pad*.3;
+  y+=6+pad*.8;
+  if(draw){d.setFont("helvetica","bold");d.setFontSize(f+1);d.setTextColor(26);d.text(k,x,y+f);d.setFontSize(7);d.text("Qty",x+190,y+f,{align:"right"});d.text("Pick",x+206,y+f,{align:"center"});d.text("Check",x+229,y+f,{align:"center"})}
+  y+=f+7+pad*.3;
   for(const[n,q]of items){
-   d.setFont("helvetica","normal");d.setFontSize(f);const ls=uni(n)?[n]:d.splitTextToSize(n,188),h=ls.length*(f+2.5)+2*pad;
+   d.setFont("helvetica","normal");d.setFontSize(f);const ls=uni(n)?[n]:d.splitTextToSize(n,160),h=ls.length*(f+2.5)+2*pad;
    if(draw){
     d.setTextColor(26);
-    ls.forEach((l,i)=>{if(uni(l))pic(d,l,x+6,y+pad+i*(f+2.5)+f,f,188);else d.text(l,x+6,y+pad+i*(f+2.5)+f)});
-    d.setFont("helvetica","bold");d.text(String(q),x+234,y+pad+f,{align:"right"});d.setDrawColor(221);d.setLineWidth(.5);d.line(x,y+h,x+240,y+h);
+    ls.forEach((l,i)=>{if(uni(l))pic(d,l,x+6,y+pad+i*(f+2.5)+f,f,160);else d.text(l,x+6,y+pad+i*(f+2.5)+f)});
+    d.setFont("helvetica","bold");d.text(String(q),x+190,y+pad+f,{align:"right"});
+    d.setDrawColor(90);d.setLineWidth(.5);d.rect(x+202,y+(h-8)/2,8,8);d.rect(x+225,y+(h-8)/2,8,8);
+    d.setDrawColor(221);d.line(x,y+h,x+240,y+h);
    }
    y+=h;
   }
  }
  return y;
 }
+const roleList=()=>signRoles.map(r=>r.trim()).filter(Boolean);
 function build(d,pad,f,D){
- const L=34,W=526;let y=34;d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(26);d.text("Date: "+today,L+W,y+8,{align:"right"});y+=14;
- const ts=24+pad*.3;d.setFontSize(ts);d.text("NANYAL",L+W/2,y+ts,{align:"center"});y+=30+pad*.3;
- d.setFont("helvetica","normal");d.setFontSize(12);d.setTextColor(85);d.text("WAREHOUSE OUT SHEET",L+W/2,y+10,{align:"center"});y+=27;
- const[l,r]=colSplit(D.groups),y0=y,iy=y0+10,hl=col(d,l,0,iy,pad,f,false),hr=col(d,r,0,iy,pad,f,false),bot=Math.max(hl,hr)+8,gs=11+pad*.1,gy=bot+24+pad*.1,bb=gy+12;
+ const L=34,W=526;let y=34;d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(26);
+ d.text("Date: "+today,L+W,y+8,{align:"right"});d.text(`Batch: ${D.batch||"-"}   Orders: ${D.parcels}`,L,y+8);y+=14;
+ const ts=22+pad*.3;d.setFontSize(ts);d.text("WAREHOUSE OUT SHEET",L+W/2,y+ts,{align:"center"});y+=42+pad*.3;
+ const[l,r]=colSplit(D.groups),y0=y,iy=y0+10,bot=Math.max(col(d,l,0,iy,pad,f,false),col(d,r,0,iy,pad,f,false))+8,gy=bot+24+pad*.1,bb=gy+12;
  col(d,l,L+12,iy,pad,f,true);col(d,r,L+12+255,iy,pad,f,true);
- d.setFont("helvetica","bold");d.setFontSize(gs);d.setTextColor(26);d.text("GRAND TOTAL UNITS TO PACK: "+D.grand,L+W/2,gy-4,{align:"center"});
+ d.setFont("helvetica","bold");d.setFontSize(11+pad*.1);d.setTextColor(26);d.text("GRAND TOTAL UNITS TO PACK: "+D.grand,L+W/2,gy-4,{align:"center"});
  d.setDrawColor(26);d.setLineWidth(1);d.roundedRect(L,y0,W,bb-y0,6,6,"S");y=bb+10;
  const sec=t=>{d.setFillColor(244,244,244);d.setDrawColor(153);d.setLineWidth(1);d.rect(L,y,W,21,"FD");d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(26);d.text(t,L+W/2,y+14,{align:"center"});y+=21};
- const tbl=(rows,w,rh,boldLast)=>{rows.forEach((row,i)=>{const hd=i===0;d.setDrawColor(153);d.setLineWidth(.5);let x=L;row.forEach((cell,j)=>{const fill=hd?244:255;d.setFillColor(fill,fill,fill);d.rect(x,y,w[j],rh,"FD");d.setFont("helvetica",hd||(boldLast&&i===rows.length-1)?"bold":"normal");d.setFontSize(10);d.setTextColor(26);d.text(cell,x+6,y+rh/2+3.5);x+=w[j]});y+=rh})};
+ const tbl=(rows,w,rh,boldLast)=>{rows.forEach((row,i)=>{const hd=i===0;let x=L;row.forEach((cell,j)=>{const fill=hd?244:255;d.setFillColor(fill,fill,fill);d.setDrawColor(153);d.setLineWidth(.5);d.rect(x,y,w[j],rh,"FD");d.setFont("helvetica",hd||(boldLast&&i===rows.length-1)?"bold":"normal");d.setFontSize(10);d.setTextColor(26);d.text(cell,x+6,y+rh/2+3.5);x+=w[j]});y+=rh})};
  sec("COURIER ROUTING");const cr=[["Courier","Parcels"]];let tp=0;for(const k in D.courier){tp+=D.courier[k];cr.push([k,String(D.courier[k])])}cr.push(["TOTAL",String(tp)]);
  tbl(cr,[400,126],2*(4+pad*.4)+12,true);y+=10;
- sec("SIGN-OFF & RECONCILIATION");
- tbl([["Role","Signature"],...signRoles.map(r=>[r,""])],[200,326],2*(5+pad*.9)+12,false);
+ const roles=roleList();
+ if(roles.length){sec("SIGN-OFF & RECONCILIATION");tbl([["Role","Name","Signature","Date & time"],...roles.map(r=>[r,"","",""])],[170,130,130,96],2*(5+pad*.9)+12,false)}
  return y;
 }
-function checkOnePageOverflow(D){
- try{
-  if(!window.jspdf||!window.jspdf.jsPDF)return false;
-  const d=new jspdf.jsPDF({unit:"pt",format:"a4"});
-  return build(d,0.5,7.5,D)>841.89-34;
- }catch{return false}
+/* multi-page layout for very long lists */
+function makeLong(D){
+ const d=new jspdf.jsPDF({unit:"pt",format:"a4"});let y=50,box=false;
+ const row=(a,b="",bold=false)=>{
+  d.setFont("helvetica",bold?"bold":"normal");d.setFontSize(10);
+  const ls=uni(String(a))?[String(a)]:d.splitTextToSize(String(a),420),h=ls.length*13+7;
+  if(y+h>808){d.addPage();y=50}
+  if(uni(ls[0]))pic(d,ls[0],40,y,10,420);else d.text(ls,40,y);
+  d.text(String(b),box||b==="Qty"?480:555,y,{align:"right"});
+  if(box){d.setDrawColor(90);d.rect(500,y-8,9,9);d.rect(525,y-8,9,9)}
+  d.setDrawColor(200);d.line(40,y+h-13,555,y+h-13);y+=h};
+ row("WAREHOUSE OUT SHEET","Date: "+today,true);row(`Batch: ${D.batch||"-"}   Orders: ${D.parcels}`,"Boxes: pick, check");
+ D.groups.forEach(([k,v])=>{row(k,"Qty",true);box=true;v.forEach(([n,q])=>row(n,q));box=false});
+ row("GRAND TOTAL UNITS TO PACK",D.grand,true);y+=14;
+ row("COURIER ROUTING","Parcels",true);Object.entries(D.courier).forEach(([k,v])=>row(k,v));row("TOTAL",D.parcels,true);y+=14;
+ const roles=roleList();
+ if(roles.length){row("SIGN-OFF","Name  /  Signature  /  Date & time",true);roles.forEach(r=>{y+=14;row(r)})}
+ const n=d.getNumberOfPages();for(let i=1;i<=n;i++){d.setPage(i);d.setFontSize(8);d.text(`Page ${i} of ${n}`,555,825,{align:"right"})}
+ return d;
 }
 function makePdf(D){
  try{
@@ -492,13 +516,13 @@ function makePdf(D){
   let best=null;
   for(let s=-4;s<40;s+=.5){const pad=Math.max(.5,2+s),f=Math.max(7.5,Math.min(12.5,9.5+.12*s)),d=new jspdf.jsPDF({unit:"pt",format:"a4"});
    if(build(d,pad,f,D)<=841.89-34)best=[pad,f];else if(best)break}
-  best??=[.5,7.5];const d=new jspdf.jsPDF({unit:"pt",format:"a4"});
-  if(build(d,best[0],best[1],D)>841.89-34)$("err").textContent="Overflow warning: too many items for one A4 page. Check the bottom of the PDF.";
-  else $("err").textContent="";
-  // Record batch in history
-  const hist=loadJson(HKEY,[]).filter(h=>h.sid!==sid);
-  hist.push({sid,batch:today,ids:D.ids||[]});
-  saveJson(HKEY,hist.slice(-15));
+  let d;
+  if(best){d=new jspdf.jsPDF({unit:"pt",format:"a4"});build(d,best[0],best[1],D)}
+  else d=makeLong(D);
+  $("err").textContent="";
+  const hist=loadJson(HKEY,[]).filter(x=>x.sid!==sid);
+  hist.push({sid,batch:D.batch,ids:D.ids||[],items:D.groups.flatMap(g=>g[1])});
+  saveJson(HKEY,hist.slice(-30));
   return d;
  }catch(err){
   $("err").textContent="Could not generate PDF: "+(err&&err.message?err.message:String(err));
@@ -508,40 +532,26 @@ function makePdf(D){
 function makeStrayPdf(strays){
  try{
   if(!window.jspdf||!window.jspdf.jsPDF)throw new Error("PDF library failed to load.");
-  const d=new jspdf.jsPDF({unit:"pt",format:"a4"});
-  const L=34,cols=[95,85,48,298];
-  const drawHeader=(y)=>{
-   d.setFillColor(244,244,244);d.setDrawColor(153);d.setLineWidth(0.7);
-   let x=L;
-   ["ORDER ID","COURIER","PCS","REASON"].forEach((label,i)=>{
-    d.rect(x,y,cols[i],20,"FD");d.setFont("helvetica","bold");d.setFontSize(9.5);d.setTextColor(26);
-    d.text(label,x+6,y+13.5);x+=cols[i];
-   });
-   return y+20;
-  };
-  d.setFont("helvetica","bold");d.setFontSize(14);d.setTextColor(26);d.text("NANYAL - SUPPLEMENTAL LOAD SHEET",L,44);
-  d.setFont("helvetica","normal");d.setFontSize(9.5);d.setTextColor(85);d.text(`Orders not on uploaded loadsheet · ${today} · Total: ${strays.length}`,L,60);
-  let y=drawHeader(76);
-  for(const o of strays){
-   const reasonText=o.reason||`Not listed on ${o.courier} loadsheet`;
-   const items=Array.isArray(o.items)&&o.items.length?o.items:[["No items listed",o.pieces||0]];
-   const itemSummary=items.map(([n,q])=>`${q}x ${n}`).join(", ");
+  const d=new jspdf.jsPDF({unit:"pt",format:"a4"}),L=34,cols=[28,90,210,198];
+  const head=y=>{let x=L;["#","Order ID","Reason Not on Load Sheet","Notes / Verification"].forEach((t,i)=>{d.setFillColor(244,244,244);d.setDrawColor(153);d.setLineWidth(.7);d.rect(x,y,cols[i],20,"FD");d.setFont("helvetica","bold");d.setFontSize(9.5);d.setTextColor(26);d.text(t,x+6,y+13.5);x+=cols[i]});return y+20};
+  d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(26);d.text(`Orders: ${strays.length}`,L,34);d.text("Date: "+today,L+526,34,{align:"right"});
+  d.setFontSize(18);d.text("SUPPLEMENTAL LOAD SHEET",L+263,66,{align:"center"});
+  d.setFont("helvetica","normal");d.setFontSize(9.5);d.setTextColor(85);
+  d.text("Parcels present in labels but not listed on the dropped load sheet (included on main picking list)",L+263,84,{align:"center"});
+  let y=head(100);
+  strays.forEach((o,i)=>{
    d.setFont("helvetica","normal");d.setFontSize(9);
-   const rLines=d.splitTextToSize(reasonText,cols[3]-12);
-   const iLines=uni(itemSummary)?[itemSummary]:d.splitTextToSize(itemSummary,cols[3]-12);
-   const rh=Math.max(22,(rLines.length+iLines.length)*11+10);
-   if(y+rh>800){d.addPage();y=drawHeader(40)}
-   let x=L;d.setDrawColor(180);d.setLineWidth(0.5);cols.forEach(cw=>{d.rect(x,y,cw,rh,"S");x+=cw});
-   d.setFont("helvetica","bold");d.setFontSize(9.5);d.setTextColor(26);d.text(String(o.order),L+6,y+14);
-   d.setFont("helvetica","normal");d.setFontSize(9);d.text(String(o.courier),L+cols[0]+6,y+14);
-   d.text(String(o.pieces),L+cols[0]+cols[1]+cols[2]/2,y+14,{align:"center"});
-   const rx=L+cols[0]+cols[1]+cols[2]+6;let ry=y+13;
-   d.setFont("helvetica","bold");d.setTextColor(185,119,28);rLines.forEach(ln=>{d.text(ln,rx,ry);ry+=11});
-   d.setFont("helvetica","normal");d.setTextColor(85);
-   iLines.forEach(ln=>{if(uni(ln))pic(d,ln,rx,ry,9,cols[3]-12);else d.text(ln,rx,ry);ry+=11});
+   const rl=d.splitTextToSize(o.reason||"Not on load sheet",cols[2]-12),rh=Math.max(34,rl.length*11+16);
+   if(y+rh>790){d.addPage();y=head(40)}
+   let x=L;d.setDrawColor(180);d.setLineWidth(.5);cols.forEach(cw=>{d.rect(x,y,cw,rh,"S");x+=cw});
+   d.setTextColor(26);d.text(String(i+1),L+6,y+14);d.setFont("helvetica","bold");d.text(String(o.order),L+cols[0]+6,y+14);
+   d.setFont("helvetica","normal");d.setTextColor(185,119,28);rl.forEach((t,k)=>d.text(t,L+cols[0]+cols[1]+6,y+14+k*11));
    y+=rh;
-  }
-  d.save("Nanyal_Supplemental_Loadsheet.pdf");
+  });
+  y+=16;if(y+90>800){d.addPage();y=50}
+  d.setFillColor(244,244,244);d.setDrawColor(153);d.rect(L,y,526,21,"FD");d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(26);d.text("SIGN-OFF",L+263,y+14,{align:"center"});y+=21;
+  roleList().forEach(r=>{d.setFillColor(255,255,255);d.rect(L,y,200,26,"FD");d.rect(L+200,y,326,26,"FD");d.setFont("helvetica","normal");d.text(r,L+6,y+16);y+=26});
+  d.save(`Supplemental_Load_Sheet_${stamp()}.pdf`);
  }catch(err){
   $("err").textContent="Could not generate supplemental loadsheet: "+(err&&err.message?err.message:String(err));
  }
@@ -569,12 +579,12 @@ function render(first){
  `;
 
  if(D.empty){
-  o.innerHTML=dupH+panels+`<div class="card"><h3>Notes / loadsheet flags</h3>${D.notes.map(n=>`<div class="warn">⚠ ${e(n)}</div>`).join("")||"<div class='warn'>No readable orders found in the dropped files.</div>"}</div>`;
+  o.innerHTML=dupH+panels+`<div class="card"><h3>Notes / loadsheet flags</h3>${flH(D.notes)||"<div class='warn'>No readable orders found in the dropped files.</div>"}</div>`;
   bindToggles();return;
  }
 
  const overflow=checkOnePageOverflow(D);
- const overflowBanner=overflow?`<div class="banner warn"><span>⚠</span><div>One-Page A4 Overflow Warning<small>You have too many items to fit on a single A4 page at readable size. Consider splitting this batch so nothing clips off the bottom of the PDF.</small></div></div>`:"";
+ const overflowBanner=overflow?`<div class="banner warn"><span>⚠</span><div>Long batch<small>This list is too long for one readable A4 page, so the PDF will print on several pages with page numbers.</small></div></div>`:"";
  const strayBtn=D.strays&&D.strays.length?`<button class="btn" id="dlStray">⬇ Supplemental Loadsheet (${D.strays.length})</button>`:"";
 
  let kIdx=0;
@@ -585,10 +595,10 @@ function render(first){
  o.innerHTML=`
   ${overflowBanner}
   <div class="stats">${[["Units to pack",D.grand],["Parcels",D.parcels],["Sum of pieces + extras",D.pieces+D.ex],["Flags",D.notes.length]].map((s,i)=>`<div class="st" style="animation-delay:${i*90}ms"><small>${s[0]}</small><div data-n="${s[1]}">0</div></div>`).join("")}</div>
-  <div class="bar"><button class="btn p" id="dp">⬇ Download out sheet PDF</button>${strayBtn}<button class="btn" id="dr">Download audit report</button><button class="btn" id="cpAudit">Copy audit</button><button class="btn" id="cl">Clear &amp; start over</button></div>
+  <div class="bar"><button class="btn p" id="dp">⬇ Download out sheet PDF</button>${strayBtn}<button class="btn" id="dr">Download audit report</button><button class="btn" id="cpAudit">Copy audit</button><button class="btn" id="cv">Download CSV</button><button class="btn" id="hs">Export batch history</button>${Object.keys(OV).length?'<button class="btn" id="rcat">Reset category choices</button>':""}<button class="btn" id="cl">Clear &amp; start over</button></div>
   ${dupH}${sheet}${panels}
   <div class="card"><h3>Courier routing</h3><div class="cc">${Object.entries(D.courier).map(([k,v])=>`<span><b>${k}</b> · ${v} parcels</span>`).join("")}</div></div>
-  <div class="card"><h3>${D.notes.length?"Notes / loadsheet flags":"Reconciliation"}</h3>${D.notes.length?D.notes.map(n=>`<div class="warn">⚠ ${e(n)}</div>`).join(""):'<div style="color:var(--ok)">✓ No flags — everything reconciled.</div>'}</div>
+  <div class="card"><h3>${D.notes.length?"Notes / loadsheet flags":"Reconciliation"}</h3>${D.notes.length?flH(D.notes):'<div style="color:var(--ok)">✓ No flags — everything reconciled.</div>'}</div>
  `;
  o.querySelectorAll("[data-n]").forEach(el=>count(el,+el.dataset.n));
  bindToggles();
@@ -636,20 +646,28 @@ $("out").addEventListener("click",ev=>{
  else if(t.dataset.sa==="add"){signRoles.push("");saveRoles();openSign=true;render()}
  else if(t.dataset.sa==="del"){signRoles.splice(+t.dataset.sidx,1);saveRoles();openSign=true;render()}
  else if(t.dataset.sa==="reset"){signRoles=[...DEFAULT_ROLES];saveRoles();openSign=true;render()}
- else if(t.id==="dp"){const pdf=makePdf(D);if(pdf){pdf.save("Nanyal_Warehouse_Out_Sheet.pdf");render()}}
+ else if(t.id==="dp"||t.id==="cv"){
+  if(reviews.length){$("err").textContent=`Please finish the ${reviews.length} label(s) that need your help first.`;return}
+  const open=D.dups.filter(u=>choices[u.oid]===undefined);
+  if(open.length){$("err").textContent="Choose which label to keep for: "+open.map(u=>u.oid).join(", ");return}
+  if(t.id==="cv"){const c=v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`;dl(new Blob(["\ufeff"+[["Category","Product","Quantity"],...D.groups.flatMap(([g,v])=>v.map(([n,q])=>[g,n,q]))].map(r=>r.map(c).join(",")).join("\r\n")],{type:"text/csv"}),"out_sheet.csv");return}
+  D.batch="WOS-"+stamp();const pdf=makePdf(D);if(pdf){pdf.save(D.batch+".pdf");render()}}
+ else if(t.id==="hs"){const hh=loadJson(HKEY,[]);dl(new Blob(["\ufeffBatch,Product,Quantity\r\n"+hh.flatMap(b=>(b.items||[]).map(([n,q])=>`${b.batch},"${n.replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}",${q}`)).join("\r\n")],{type:"text/csv"}),"batch_history.csv")}
+ else if(t.id==="rcat"){OV={};try{localStorage.removeItem(CAT_KEY)}catch{}render()}
  else if(t.id==="dlStray"){makeStrayPdf(D.strays)}
  else if(t.id==="cpAudit"){navigator.clipboard?.writeText(D.lines.join("\n"));showToast("Audit copied")}
  else if(t.id==="dr"){dl(new Blob([D.lines.join("\n")+"\n\nNOTES / FLAGS\n"+(D.notes.map(n=>"  ! "+n).join("\n")||"  none")],{type:"text/plain"}),"Nanyal_Warehouse_Out_Sheet_report.txt")}
- else if(t.id==="cl"){files=[];choices={};extras=[];reviews=[];$("err").textContent="";$("out").style.display="none";chips();saveSession()}
+ else if(t.id==="cl"){if(!confirm("Clear all labels and start over?"))return;sid=Date.now();files=[];choices={};extras=[];reviews=[];$("err").textContent="";$("out").style.display="none";chips();saveSession()}
 });
 
 function chips(){$("files").innerHTML=files.map((f,i)=>{const bad=!(f.orders&&f.orders.length)&&!f.manifest;return`<span class="chip ${bad?"bad":"ok"}">📄 ${e(f.name)} <b>${(f.orders||[]).length}${f.manifest?" + LS":""}</b><button data-r="${i}" title="Remove">✕</button></span>`}).join("")}
 $("files").addEventListener("click",ev=>{ev.stopPropagation();const i=ev.target.dataset.r;if(i!=null){const rm=files[+i];files.splice(+i,1);if(rm)reviews=reviews.filter(r=>r.file!==rm.name);chips();files.length||extras.length||reviews.length?render():($("out").style.display="none",saveSession())}});
 
 async function add(list){
+ if(add.busy){$("err").textContent="Still reading files, please wait.";return}
  const pdfs=[...list].filter(f=>/\.pdf$/i.test(f.name)||f.type==="application/pdf");$("err").textContent="";
  if(!pdfs.length){$("err").textContent="Please drop PDF label files.";return}
- $("busy").style.display="block";
+ add.busy=true;$("busy").style.display="block";
  for(const f of pdfs){
   $("busyt").textContent="Reading "+f.name+"…";const notes=[],lsPages=[];let orders=[],manifest=null;
   try{
@@ -669,7 +687,7 @@ async function add(list){
   }catch(x){notes.push(`${f.name}: could not be read (${x.name||"Error"}) - skipped`)}
   files=files.filter(z=>z.name!==f.name);files.push({name:f.name,orders,notes,manifest});chips();
  }
- $("busy").style.display="none";render(true);
+ $("busy").style.display="none";add.busy=false;render(true);
 }
 
 const dz=$("drop");
