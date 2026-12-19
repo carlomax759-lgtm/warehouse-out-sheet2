@@ -306,7 +306,13 @@ function compute(){
  if(hasLoadsheet){
   for(const[c,set]of man){
    const lab=found.filter(o=>o.courier===c),have=new Set(lab.map(o=>o.order)),miss=[...set].filter(i=>!have.has(i));
-   lab.forEach(o=>{if(!set.has(o.order)&&!strays.some(x=>x.order===o.order)){strays.push(o);notes.push(`${o.order}: not on the ${c} loadsheet (kept on picking list — download the supplemental loadsheet PDF)`)}});
+   lab.forEach(o=>{
+    if(!set.has(o.order)&&!strays.some(x=>x.order===o.order)){
+     const reason=o.note==="entered manually"?"Added manually (not on manifest)":`Not listed on ${c} loadsheet`;
+     strays.push({...o,reason});
+     notes.push(`${o.order}: not on the ${c} loadsheet (kept on picking list — download the supplemental loadsheet PDF)`);
+    }
+   });
    if(miss.length)notes.push(`Loadsheet lists ${miss.join(", ")} (${c}) but no matching label was found`);
    notes.push(`Loadsheet check (${c}): ${set.size} on loadsheet, ${set.size-miss.length} with labels`);
   }
@@ -423,20 +429,62 @@ function makePdf(D){
 }
 function makeStrayPdf(strays){
  try{
+  if(!window.jspdf||!window.jspdf.jsPDF)throw new Error("PDF library failed to load.");
   const d=new jspdf.jsPDF({unit:"pt",format:"a4"});
+  const L=34,cols=[95,85,48,298]; // Order ID, Courier, Pcs, Reason
+  const drawHeader=(y)=>{
+   d.setFillColor(244,244,244);d.setDrawColor(153);d.setLineWidth(0.7);
+   let x=L;
+   ["ORDER ID","COURIER","PCS","REASON"].forEach((label,i)=>{
+    d.rect(x,y,cols[i],20,"FD");
+    d.setFont("helvetica","bold");d.setFontSize(9.5);d.setTextColor(26);
+    d.text(label,x+6,y+13.5);
+    x+=cols[i];
+   });
+   return y+20;
+  };
+
   d.setFont("helvetica","bold");d.setFontSize(14);d.setTextColor(26);
-  d.text("NANYAL - SUPPLEMENTAL LOAD SHEET",34,46);
+  d.text("NANYAL - SUPPLEMENTAL LOAD SHEET",L,44);
   d.setFont("helvetica","normal");d.setFontSize(9.5);d.setTextColor(85);
-  d.text(`Orders not on uploaded loadsheet · ${today} · Total: ${strays.length}`,34,62);
-  let y=86;
+  d.text(`Orders not on uploaded loadsheet · ${today} · Total: ${strays.length}`,L,60);
+
+  let y=drawHeader(76);
+
   for(const o of strays){
-   if(y>790){d.addPage();y=44}
-   d.setFont("helvetica","bold");d.setFontSize(10.5);d.setTextColor(26);
-   d.text(`${o.order} (${o.courier}) — ${o.pieces} pc(s)`,34,y);y+=14;
-   d.setFont("helvetica","normal");d.setFontSize(9.5);
-   for(const[n,q]of o.items){d.text(`• ${q} × ${n}`,46,y);y+=13}
-   y+=6;
+   const reasonText=o.reason||`Not listed on ${o.courier} loadsheet`;
+   d.setFont("helvetica","normal");d.setFontSize(9);
+   const rLines=d.splitTextToSize(reasonText,cols[3]-12);
+   const itemSummary=o.items.map(([n,q])=>`${q}x ${n}`).join(", ");
+   const iLines=d.splitTextToSize(itemSummary,cols[3]-12);
+   const totalLines=[...rLines,...iLines];
+   const rh=Math.max(22,totalLines.length*11+10);
+
+   if(y+rh>800){
+    d.addPage();
+    y=drawHeader(40);
+   }
+
+   let x=L;
+   d.setDrawColor(180);d.setLineWidth(0.5);
+   cols.forEach(cw=>{d.rect(x,y,cw,rh,"S");x+=cw});
+
+   d.setFont("helvetica","bold");d.setFontSize(9.5);d.setTextColor(26);
+   d.text(String(o.order),L+6,y+14);
+   d.setFont("helvetica","normal");d.setFontSize(9);
+   d.text(String(o.courier),L+cols[0]+6,y+14);
+   d.text(String(o.pieces),L+cols[0]+cols[1]+cols[2]/2,y+14,{align:"center"});
+
+   const rx=L+cols[0]+cols[1]+cols[2]+6;
+   let ry=y+13;
+   d.setFont("helvetica","bold");d.setTextColor(185,119,28);
+   rLines.forEach(ln=>{d.text(ln,rx,ry);ry+=11});
+   d.setFont("helvetica","normal");d.setTextColor(85);
+   iLines.forEach(ln=>{d.text(ln,rx,ry);ry+=11});
+
+   y+=rh;
   }
+
   d.save("Nanyal_Supplemental_Loadsheet.pdf");
  }catch(err){
   $("err").textContent="Could not generate supplemental loadsheet: "+(err&&err.message?err.message:String(err));
