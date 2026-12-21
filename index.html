@@ -126,6 +126,17 @@ details.card .body{margin-top:14px;padding-top:12px;border-top:1px solid var(--l
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--tx);color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;font-weight:600;z-index:50;opacity:0;pointer-events:none;transition:opacity .25s}
 .toast.show{opacity:1}
 footer{text-align:center;color:var(--mu);font-size:12px;margin-top:40px}
+
+/* Preview Modal */
+#pvModal{position:fixed;inset:0;z-index:100;background:rgba(29,26,36,.68);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:20px}
+#pvModal.open{display:flex}
+.pvBox{background:var(--card);border:1px solid var(--line);border-radius:20px;width:min(920px,100%);height:min(90vh,860px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.35);animation:rise .25s ease-out}
+.pvHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--bg)}
+.pvHead h3{margin:0;font:700 14px Manrope,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.pvActs{display:flex;gap:8px;align-items:center}
+.pvActs .btn{padding:8px 16px;font-size:13px}
+#pvFrame{flex:1;width:100%;border:0;background:#e9e4dc}
+
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
@@ -135,7 +146,7 @@ footer{text-align:center;color:var(--mu);font-size:12px;margin-top:40px}
 <header><div class="logo">NANYAL</div><p>Warehouse Out Sheet</p></header>
 <div id="drop" tabindex="0" role="button"><div class="in">
 <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></div>
-<h2>Drop your INSTA &amp; POSTEX label &amp; loadsheet PDFs</h2><p>or click to browse · supports TCS, Leopards, Trax, M&amp;P &amp; scanned OCR PDFs · cross-checks loadsheets &amp; batch history</p>
+<h2>Drop your INSTA &amp; POSTEX label &amp; loadsheet PDFs</h2><p>or click to browse · supports TCS, Leopards, Trax, M&amp;P &amp; scanned OCR PDFs · cross-checks loadsheets</p>
 <div id="files"></div></div></div>
 <input id="pick" type="file" accept="application/pdf,.pdf" multiple hidden>
 <div id="busy"><span class="sp"></span><span id="busyt">Reading labels…</span></div>
@@ -144,6 +155,20 @@ footer{text-align:center;color:var(--mu);font-size:12px;margin-top:40px}
 <footer>Date is filled in automatically · merges duplicates · OCR &amp; review fallback · one A4 page with overflow warning</footer>
 </main>
 <div id="toast" class="toast">Copied</div>
+
+<div id="pvModal" role="dialog" aria-modal="true" aria-label="PDF Preview">
+  <div class="pvBox">
+    <div class="pvHead">
+      <h3>Out Sheet Preview (A4)</h3>
+      <div class="pvActs">
+        <button class="btn p" id="pvDl">⬇ Download PDF</button>
+        <button class="btn" id="pvClose">Close</button>
+      </div>
+    </div>
+    <iframe id="pvFrame" title="Nanyal Warehouse Out Sheet Preview"></iframe>
+  </div>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
@@ -154,7 +179,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/p
 const UNM="UNMAPPED - CONFIRM CATEGORY";
 const BASE_CATS=["50ML PREMIUM","50ML STANDARD","100ML STANDARD","100ML SQUARE BOTTLE","OILS / ATTARS","TESTERS / ACCESSORIES","BUNDLES"];
 const CAT_KEY="nanyalCat",CUSTOM_CAT_KEY="nanyalCustomCats",RULE_KEY="nanyalCatRules",ROLE_KEY="nanyalSignRoles";
-const SKEY="nanyal_session_v3",HKEY="nanyal_history_v1";
+const SKEY="nanyal_session_v3";
 const DEFAULT_ROLES=["PACKAGING STAFF","CUSTOMER SERVICE (CSR)","OPERATION MANAGER (OM)"];
 
 const loadJson=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}};
@@ -198,12 +223,12 @@ function getAllCats(itemNames=[]){
 }
 
 /* ---------- helpers ---------- */
-const OID="#\\d+(?:\\s*\\([a-zA-Z]\\))?";
+const OID="#\\d+(?:\\s*\\([a-zA-Z]+\\))?";
 const COLS=new Set("black blue pink red white silver gold green purple orange yellow grey gray brown rose".split(" "));
 const isLoadsheet=t=>/\bLoad\s?sheet\b/i.test(t);
 const KNOWN_COURIER=/\b(TCS|Leopards|M&P|MNP|Trax|Blue-?Ex|Call ?Courier|Swyft|Stallion|Daewoo|Rider|DHL|FedEx)\b/i;
 const e=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const sev=n=>/skipped|could not be read|no text found|no matching label/i.test(n)?"bad":/mismatch|Duplicate|duplicate|Merged|same label|OCR|verify|not on the|Unmapped|already seen|lone/i.test(n)?"warn":"info";
+const sev=n=>/skipped|could not be read|no text found|no matching label/i.test(n)?"bad":/mismatch|Duplicate|duplicate|Merged|same label|OCR|verify|not on the|Unmapped|lone/i.test(n)?"warn":"info";
 const flH=a=>[...a].sort((x,y)=>["bad","warn","info"].indexOf(sev(x))-["bad","warn","info"].indexOf(sev(y))).map(n=>`<div class="fl ${sev(n)}"><b>${sev(n)==="bad"?"✖":sev(n)==="warn"?"⚠":"ℹ"}</b><span>${e(n)}</span></div>`).join("");
 const showToast=msg=>{const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(showToast._t);showToast._t=setTimeout(()=>t.classList.remove("show"),1800)};
 
@@ -233,8 +258,16 @@ function parsePostex(t,notes,src){
   const r=c.match(new RegExp("Order Ref:\\s*("+OID+")"))||c.match(new RegExp("("+OID+")"));if(!r)continue;
   const oid=r[1].replace(/\s+/g,""),pcs=c.match(/Pieces:\s*(\d+)/);let items=[];
   for(const m of c.matchAll(/\[\s*(\d+)\s*x\s*([^\]]+?)(?:\s*-\s*|\])/gs)){const n=norm(m[2].trim());if(n)items.push([n,+m[1]])}
-  if(!items.length){const od=c.match(/Order Details:\s*(.+?)(?=\n[A-Z]{2,4}-\d+\s*(?:\n|$)|$)/s);
-   if(od){const flat=od[1].replace(/\s+/g," ").trim();for(const m of flat.matchAll(/\s*([^,*]+?)\s*\*\s*(\d+)\s*(?:,|$)/g)){const n=norm(m[1]);if(n)items.push([n,+m[2]])}}}
+  if(!items.length){
+   const od=c.match(/Order Details:\s*(.+?)(?=\n(?:[A-Z]{2,4}-\d+|Order Type:|Remarks:|PostEx)\s*(?:\n|$)|$)/s);
+   if(od){
+    const flat=od[1].replace(/\s+/g," ").trim();
+    for(const m of flat.matchAll(/\s*([^,*]+?)\s*\*\s*(\d+)(?:\s+(?:with|for)\s+[^,]+)?\s*(?:,|$)/gi)){
+     const n=norm(m[1]);
+     if(n)items.push([n,+m[2]]);
+    }
+   }
+  }
   if(!items.length){notes.push(`${oid}: PostEx label has no readable Order Details - skipped`);continue}
   const tr=c.match(/Tracking No:\s*(\d+)/);
   out.push({order:oid,courier:"POSTEX",pieces:pcs?+pcs[1]:items.reduce((a,x)=>a+x[1],0),items,source:src,tracking:tr?tr[1]:"?",note:""});
@@ -271,7 +304,7 @@ function guess(t,oid=""){
  let items=[];
  for(const[re,qi,ni]of P){
   items=[...t.matchAll(re)]
-   .map(m=>[norm(m[ni].trim().replace(/^(?:product|item|description|desc|sku)s?\s*[:\-]?\s*/i,"")),+m[qi]])
+   .map(m=>[norm(m[ni].trim().replace(/^(?:product|item|description|desc|sku|order\s*details)s?\s*[:\-]?\s*/i,"")),+m[qi]])
    .filter(x=>x[0]&&x[0].length>1&&!/^(?:cod|rs|pkr|total|weight|pieces|qty)$/i.test(x[0])&&x[1]>0&&x[1]<1000);
   if(items.length)break;
  }
@@ -335,7 +368,7 @@ async function pdfPages(buf){
 
 function buildManifest(lsPages,notes,src){
  if(!lsPages.length)return null;
- const txt=lsPages.join("\n"),ids=[...new Set([...txt.matchAll(/#\s*\d{3,}(?:\s*\([a-zA-Z]\))?/g)].map(m=>m[0].replace(/\s+/g,"")))];
+ const txt=lsPages.join("\n"),ids=[...new Set([...txt.matchAll(/#\s*\d{3,}(?:\s*\([a-zA-Z]+\))?/g)].map(m=>m[0].replace(/\s+/g,"")))];
  const courier=/post\s?ex/i.test(txt)?"POSTEX":/insta/i.test(txt)?"INSTA":((txt.match(KNOWN_COURIER)||[])[0]||"").toUpperCase();
  if(!ids.length||!courier){notes.push(`${src}: loadsheet found but no order numbers or courier detected - labels were not cross-checked`);return null}
  return{courier,ids};
@@ -344,15 +377,15 @@ function buildManifest(lsPages,notes,src){
 /* ---------- state, reviews, session ---------- */
 const body=o=>JSON.stringify(o.items.map(([n,q])=>canon(n)+" x"+q).sort());
 const sig=o=>o.courier+body(o)+o.pieces+o.tracking;
-let files=[],choices={},extras=[],reviews=[],rid=0,sid=Date.now();
+let files=[],choices={},extras=[],reviews=[],rid=0,pvUrl=null;
 let openExtra=false,openCat=false,openRules=false,openSign=false;
 
-const saveSession=()=>saveJson(SKEY,{files,choices,extras,rid,sid,openExtra,openCat,openRules,openSign,reviews:reviews.map(r=>({...r,text:""}))});
+const saveSession=()=>saveJson(SKEY,{files,choices,extras,rid,openExtra,openCat,openRules,openSign,reviews:reviews.map(r=>({...r,text:""}))});
 
 function autoScanAndReview(fname,pages,orders,notes){
  const has=(t,id)=>new RegExp(id.replace(/[()]/g,"\\s*\\$&")+"(?!\\d|\\s*\\()").test(t);
  const have=orders.map(o=>o.order),bad=[],keep=[];
- notes.forEach(n=>{const m=n.match(/^(#\d+(?:\s*\([a-zA-Z]\))?):.*skipped/);m?bad.push(m[1].replace(/\s+/g,"")):keep.push(n)});
+ notes.forEach(n=>{const m=n.match(/^(#\d+(?:\s*\([a-zA-Z]+\))?):.*skipped/);m?bad.push(m[1].replace(/\s+/g,"")):keep.push(n)});
  notes.length=0;notes.push(...keep);
  pages.forEach((t,i)=>{
   if(t.trim().length<15||/I received\s+\d+\s+shipments/i.test(t)||isLoadsheet(t))return;
@@ -397,8 +430,6 @@ function compute(){
   en.filter(x=>!pick.includes(x)).forEach(x=>notes.push(`Duplicate ${oid}: kept ${pick[0].courier} (${pick[0].source}), dropped ${x.courier} (${x.source})`));
  }
  if(!orders.length&&!extras.length)return{empty:true,notes,dups,hasLoadsheet,strays};
-
- for(const h of loadJson(HKEY,[]))if(h.sid!==sid){const x=[...new Set(orders.map(o=>o.order))].filter(id=>h.ids.includes(id));if(x.length)notes.push(`Batch history warning: ${x.join(", ")} already seen in batch ${h.batch}`)}
 
  for(const o of orders){
   o.items=o.items.map(([n,q])=>{
@@ -487,7 +518,7 @@ function build(d,pad,f,D){
  sec("COURIER ROUTING");const cr=[["Courier","Parcels"]];let tp=0;for(const k in D.courier){tp+=D.courier[k];cr.push([k,String(D.courier[k])])}cr.push(["TOTAL",String(tp)]);
  tbl(cr,[400,126],2*(4+pad*.4)+12,true);y+=10;
  const roles=roleList();
- if(roles.length){sec("SIGN-OFF & RECONCILIATION");tbl([["Role","Name","Signature","Date & time"],...roles.map(r=>[r,"","",""])],[170,130,130,96],2*(5+pad*.9)+12,false)}
+ if(roles.length){sec("SIGN-OFF & RECONCILIATION");tbl([["Role","Signature"],...roles.map(r=>[r,""])],[200,326],2*(5+pad*.9)+12,false)}
  return y;
 }
 /* multi-page layout for very long lists */
@@ -506,7 +537,7 @@ function makeLong(D){
  row("GRAND TOTAL UNITS TO PACK",D.grand,true);y+=14;
  row("COURIER ROUTING","Parcels",true);Object.entries(D.courier).forEach(([k,v])=>row(k,v));row("TOTAL",D.parcels,true);y+=14;
  const roles=roleList();
- if(roles.length){row("SIGN-OFF","Name  /  Signature  /  Date & time",true);roles.forEach(r=>{y+=14;row(r)})}
+ if(roles.length){row("SIGN-OFF","Signature",true);roles.forEach(r=>{y+=14;row(r)})}
  const n=d.getNumberOfPages();for(let i=1;i<=n;i++){d.setPage(i);d.setFontSize(8);d.text(`Page ${i} of ${n}`,555,825,{align:"right"})}
  return d;
 }
@@ -520,9 +551,6 @@ function makePdf(D){
   if(best){d=new jspdf.jsPDF({unit:"pt",format:"a4"});build(d,best[0],best[1],D)}
   else d=makeLong(D);
   $("err").textContent="";
-  const hist=loadJson(HKEY,[]).filter(x=>x.sid!==sid);
-  hist.push({sid,batch:D.batch,ids:D.ids||[],items:D.groups.flatMap(g=>g[1])});
-  saveJson(HKEY,hist.slice(-30));
   return d;
  }catch(err){
   $("err").textContent="Could not generate PDF: "+(err&&err.message?err.message:String(err));
@@ -556,6 +584,37 @@ function makeStrayPdf(strays){
   $("err").textContent="Could not generate supplemental loadsheet: "+(err&&err.message?err.message:String(err));
  }
 }
+
+/* ---------- Preview Modal ---------- */
+function checkReadyForExport(){
+ if(reviews.length){$("err").textContent=`Please finish the ${reviews.length} label(s) that need your help first.`;return false}
+ const open=D.dups.filter(u=>choices[u.oid]===undefined);
+ if(open.length){$("err").textContent="Choose which label to keep for: "+open.map(u=>u.oid).join(", ");return false}
+ return true;
+}
+function openPreview(){
+ if(!checkReadyForExport())return;
+ D.batch=D.batch||("WOS-"+stamp());
+ const pdf=makePdf(D);if(!pdf)return;
+ if(pvUrl)URL.revokeObjectURL(pvUrl);
+ pvUrl=URL.createObjectURL(pdf.output("blob"));
+ $("pvFrame").src=pvUrl;
+ $("pvModal").classList.add("open");
+}
+function closePreview(){
+ $("pvModal").classList.remove("open");
+ $("pvFrame").src="about:blank";
+ if(pvUrl){URL.revokeObjectURL(pvUrl);pvUrl=null}
+}
+$("pvClose").onclick=closePreview;
+$("pvDl").onclick=()=>{
+ if(!D||!checkReadyForExport())return;
+ D.batch="WOS-"+stamp();
+ const pdf=makePdf(D);
+ if(pdf)pdf.save(D.batch+".pdf");
+};
+$("pvModal").addEventListener("click",ev=>{if(ev.target.id==="pvModal")closePreview()});
+addEventListener("keydown",ev=>{if(ev.key==="Escape"&&$("pvModal").classList.contains("open"))closePreview()});
 
 /* ---------- Review cards & UI ---------- */
 const revRowH=it=>`<div class="ir"><input class="rn" value="${e(it[0])}" placeholder="Item name"><input class="rq" type="number" min="1" value="${it[1]}"><button data-a="del" title="Remove">✕</button></div>`;
@@ -595,7 +654,7 @@ function render(first){
  o.innerHTML=`
   ${overflowBanner}
   <div class="stats">${[["Units to pack",D.grand],["Parcels",D.parcels],["Sum of pieces + extras",D.pieces+D.ex],["Flags",D.notes.length]].map((s,i)=>`<div class="st" style="animation-delay:${i*90}ms"><small>${s[0]}</small><div data-n="${s[1]}">0</div></div>`).join("")}</div>
-  <div class="bar"><button class="btn p" id="dp">⬇ Download out sheet PDF</button>${strayBtn}<button class="btn" id="dr">Download audit report</button><button class="btn" id="cpAudit">Copy audit</button><button class="btn" id="cv">Download CSV</button><button class="btn" id="hs">Export batch history</button>${Object.keys(OV).length?'<button class="btn" id="rcat">Reset category choices</button>':""}<button class="btn" id="cl">Clear &amp; start over</button></div>
+  <div class="bar"><button class="btn" id="pv">👁 Preview PDF</button><button class="btn p" id="dp">⬇ Download out sheet PDF</button>${strayBtn}<button class="btn" id="dr">Download audit report</button><button class="btn" id="cpAudit">Copy audit</button><button class="btn" id="cv">Download CSV</button>${Object.keys(OV).length?'<button class="btn" id="rcat">Reset category choices</button>':""}<button class="btn" id="cl">Clear &amp; start over</button></div>
   ${dupH}${sheet}${panels}
   <div class="card"><h3>Courier routing</h3><div class="cc">${Object.entries(D.courier).map(([k,v])=>`<span><b>${k}</b> · ${v} parcels</span>`).join("")}</div></div>
   <div class="card"><h3>${D.notes.length?"Notes / loadsheet flags":"Reconciliation"}</h3>${D.notes.length?flH(D.notes):'<div style="color:var(--ok)">✓ No flags — everything reconciled.</div>'}</div>
@@ -646,18 +705,16 @@ $("out").addEventListener("click",ev=>{
  else if(t.dataset.sa==="add"){signRoles.push("");saveRoles();openSign=true;render()}
  else if(t.dataset.sa==="del"){signRoles.splice(+t.dataset.sidx,1);saveRoles();openSign=true;render()}
  else if(t.dataset.sa==="reset"){signRoles=[...DEFAULT_ROLES];saveRoles();openSign=true;render()}
+ else if(t.id==="pv"){openPreview()}
  else if(t.id==="dp"||t.id==="cv"){
-  if(reviews.length){$("err").textContent=`Please finish the ${reviews.length} label(s) that need your help first.`;return}
-  const open=D.dups.filter(u=>choices[u.oid]===undefined);
-  if(open.length){$("err").textContent="Choose which label to keep for: "+open.map(u=>u.oid).join(", ");return}
+  if(!checkReadyForExport())return;
   if(t.id==="cv"){const c=v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`;dl(new Blob(["\ufeff"+[["Category","Product","Quantity"],...D.groups.flatMap(([g,v])=>v.map(([n,q])=>[g,n,q]))].map(r=>r.map(c).join(",")).join("\r\n")],{type:"text/csv"}),"out_sheet.csv");return}
   D.batch="WOS-"+stamp();const pdf=makePdf(D);if(pdf){pdf.save(D.batch+".pdf");render()}}
- else if(t.id==="hs"){const hh=loadJson(HKEY,[]);dl(new Blob(["\ufeffBatch,Product,Quantity\r\n"+hh.flatMap(b=>(b.items||[]).map(([n,q])=>`${b.batch},"${n.replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}",${q}`)).join("\r\n")],{type:"text/csv"}),"batch_history.csv")}
  else if(t.id==="rcat"){OV={};try{localStorage.removeItem(CAT_KEY)}catch{}render()}
  else if(t.id==="dlStray"){makeStrayPdf(D.strays)}
  else if(t.id==="cpAudit"){navigator.clipboard?.writeText(D.lines.join("\n"));showToast("Audit copied")}
  else if(t.id==="dr"){dl(new Blob([D.lines.join("\n")+"\n\nNOTES / FLAGS\n"+(D.notes.map(n=>"  ! "+n).join("\n")||"  none")],{type:"text/plain"}),"Nanyal_Warehouse_Out_Sheet_report.txt")}
- else if(t.id==="cl"){if(!confirm("Clear all labels and start over?"))return;sid=Date.now();files=[];choices={};extras=[];reviews=[];$("err").textContent="";$("out").style.display="none";chips();saveSession()}
+ else if(t.id==="cl"){if(!confirm("Clear all labels and start over?"))return;files=[];choices={};extras=[];reviews=[];closePreview();$("err").textContent="";$("out").style.display="none";chips();saveSession()}
 });
 
 function chips(){$("files").innerHTML=files.map((f,i)=>{const bad=!(f.orders&&f.orders.length)&&!f.manifest;return`<span class="chip ${bad?"bad":"ok"}">📄 ${e(f.name)} <b>${(f.orders||[]).length}${f.manifest?" + LS":""}</b><button data-r="${i}" title="Remove">✕</button></span>`}).join("")}
@@ -702,7 +759,7 @@ addEventListener("dragover",e=>e.preventDefault());addEventListener("drop",e=>e.
 const prev=loadJson(SKEY,null);
 if(prev&&Array.isArray(prev.files)){
  files=prev.files;choices=prev.choices||{};extras=prev.extras||[];reviews=prev.reviews||[];
- rid=prev.rid||0;sid=prev.sid||Date.now();
+ rid=prev.rid||0;
  openExtra=!!prev.openExtra;openCat=!!prev.openCat;openRules=!!prev.openRules;openSign=!!prev.openSign;
  chips();if(files.length||extras.length||reviews.length)render();
 }
