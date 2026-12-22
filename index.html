@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nanyal Warehouse Out Sheet</title>
+<title>Nanyal Warehouse Sheet</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Manrope:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -165,7 +165,7 @@ footer{text-align:center;color:var(--mu);font-size:12px;margin-top:40px}
         <button class="btn" id="pvClose">Close</button>
       </div>
     </div>
-    <iframe id="pvFrame" title="Nanyal Warehouse Out Sheet Preview"></iframe>
+    <iframe id="pvFrame" title="Nanyal Warehouse Sheet Preview"></iframe>
   </div>
 </div>
 
@@ -507,8 +507,9 @@ function col(d,cats,x,y,pad,f,draw){
 const roleList=()=>signRoles.map(r=>r.trim()).filter(Boolean);
 function build(d,pad,f,D){
  const L=34,W=526;let y=34;d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(26);
- d.text("Date: "+today,L+W,y+8,{align:"right"});d.text(`Batch: ${D.batch||"-"}   Orders: ${D.parcels}`,L,y+8);y+=14;
- const ts=22+pad*.3;d.setFontSize(ts);d.text("WAREHOUSE OUT SHEET",L+W/2,y+ts,{align:"center"});y+=42+pad*.3;
+ d.text("Date: "+today,L+W,y+8,{align:"right"});d.text(`Orders: ${D.parcels}`,L,y+8);y+=14;
+ const ts=24+pad*.3;d.setFont("helvetica","bold");d.setFontSize(ts);d.setTextColor(26);d.text("NANYAL",L+W/2,y+ts,{align:"center"});y+=ts+4;
+ d.setFont("helvetica","normal");d.setFontSize(10+pad*.1);d.setTextColor(110);d.text("WAREHOUSE OUT SHEET",L+W/2,y+10,{align:"center"});y+=22+pad*.3;
  const[l,r]=colSplit(D.groups),y0=y,iy=y0+10,bot=Math.max(col(d,l,0,iy,pad,f,false),col(d,r,0,iy,pad,f,false))+8,gy=bot+24+pad*.1,bb=gy+12;
  col(d,l,L+12,iy,pad,f,true);col(d,r,L+12+255,iy,pad,f,true);
  d.setFont("helvetica","bold");d.setFontSize(11+pad*.1);d.setTextColor(26);d.text("GRAND TOTAL UNITS TO PACK: "+D.grand,L+W/2,gy-4,{align:"center"});
@@ -532,7 +533,7 @@ function makeLong(D){
   d.text(String(b),box||b==="Qty"?480:555,y,{align:"right"});
   if(box){d.setDrawColor(90);d.rect(500,y-8,9,9);d.rect(525,y-8,9,9)}
   d.setDrawColor(200);d.line(40,y+h-13,555,y+h-13);y+=h};
- row("WAREHOUSE OUT SHEET","Date: "+today,true);row(`Batch: ${D.batch||"-"}   Orders: ${D.parcels}`,"Boxes: pick, check");
+ row("NANYAL - WAREHOUSE OUT SHEET","Date: "+today,true);row(`Orders: ${D.parcels}`,"Boxes: pick, check");
  D.groups.forEach(([k,v])=>{row(k,"Qty",true);box=true;v.forEach(([n,q])=>row(n,q));box=false});
  row("GRAND TOTAL UNITS TO PACK",D.grand,true);y+=14;
  row("COURIER ROUTING","Parcels",true);Object.entries(D.courier).forEach(([k,v])=>row(k,v));row("TOTAL",D.parcels,true);y+=14;
@@ -594,7 +595,6 @@ function checkReadyForExport(){
 }
 function openPreview(){
  if(!checkReadyForExport())return;
- D.batch=D.batch||("WOS-"+stamp());
  const pdf=makePdf(D);if(!pdf)return;
  if(pvUrl)URL.revokeObjectURL(pvUrl);
  pvUrl=URL.createObjectURL(pdf.output("blob"));
@@ -609,9 +609,8 @@ function closePreview(){
 $("pvClose").onclick=closePreview;
 $("pvDl").onclick=()=>{
  if(!D||!checkReadyForExport())return;
- D.batch="WOS-"+stamp();
  const pdf=makePdf(D);
- if(pdf)pdf.save(D.batch+".pdf");
+ if(pdf)pdf.save(`Nanyal_Warehouse_Sheet_${stamp()}.pdf`);
 };
 $("pvModal").addEventListener("click",ev=>{if(ev.target.id==="pvModal")closePreview()});
 addEventListener("keydown",ev=>{if(ev.key==="Escape"&&$("pvModal").classList.contains("open"))closePreview()});
@@ -709,7 +708,7 @@ $("out").addEventListener("click",ev=>{
  else if(t.id==="dp"||t.id==="cv"){
   if(!checkReadyForExport())return;
   if(t.id==="cv"){const c=v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`;dl(new Blob(["\ufeff"+[["Category","Product","Quantity"],...D.groups.flatMap(([g,v])=>v.map(([n,q])=>[g,n,q]))].map(r=>r.map(c).join(",")).join("\r\n")],{type:"text/csv"}),"out_sheet.csv");return}
-  D.batch="WOS-"+stamp();const pdf=makePdf(D);if(pdf){pdf.save(D.batch+".pdf");render()}}
+  const pdf=makePdf(D);if(pdf){pdf.save(`Nanyal_Warehouse_Sheet_${stamp()}.pdf`);render()}}
  else if(t.id==="rcat"){OV={};try{localStorage.removeItem(CAT_KEY)}catch{}render()}
  else if(t.id==="dlStray"){makeStrayPdf(D.strays)}
  else if(t.id==="cpAudit"){navigator.clipboard?.writeText(D.lines.join("\n"));showToast("Audit copied")}
